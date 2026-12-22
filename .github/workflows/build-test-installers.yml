@@ -1,0 +1,71 @@
+name: Build Test Installers
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - build/test-installers
+
+permissions:
+  contents: write
+
+jobs:
+  windows-x64:
+    name: Build Windows x64 installer (test)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.100.1'
+          targets: x86_64-pc-windows-msvc
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          run_install: false
+
+      - name: Install Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: '26.15.1'
+          cache: 'pnpm'
+
+      - name: Install frontend dependencies and prepare resources
+        run: |
+          pnpm i --frozen-lockfile
+          pnpm run prebuild x86_64-pc-windows-msvc
+
+      - name: Disable updater signing for this test build
+        run: |
+          node -e "const fs=require('fs');const p='src-tauri/tauri.conf.json';const j=JSON.parse(fs.readFileSync(p,'utf8'));j.bundle.createUpdaterArtifacts=false;fs.writeFileSync(p,JSON.stringify(j,null,2)+'\n');"
+
+      - name: Build NSIS installer
+        env:
+          NODE_OPTIONS: '--max-old-space-size=4096'
+          CARGO_INCREMENTAL: '0'
+          RUST_BACKTRACE: short
+        run: pnpm tauri build --target x86_64-pc-windows-msvc
+
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64-installer
+          path: target/x86_64-pc-windows-msvc/release/bundle/nsis/*setup*.exe
+          if-no-files-found: error
+
+      - name: Publish installer to test release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "buildtest"
+          gh release view $tag 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag --prerelease --target ${{ github.sha }} --title "Build test artifacts" --notes "Automated test build for verification, not an official release."
+          }
+          $files = Get-ChildItem "target/x86_64-pc-windows-msvc/release/bundle/nsis/*setup*.exe" | Select-Object -ExpandProperty FullName
+          gh release upload $tag $files --clobber
