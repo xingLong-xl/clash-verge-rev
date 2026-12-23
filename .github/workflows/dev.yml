@@ -1,6 +1,8 @@
 name: Managed Clash Verge macOS test builds
 
 on:
+  push:
+    branches: [managed-v2.6.4]
   workflow_dispatch:
 
 permissions:
