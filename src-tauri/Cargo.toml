@@ -30,7 +30,6 @@ identifier = "io.github.clash-verge-rev.clash-verge-rev"
 tauri-build = { version = "2.8.1", features = [] }
 
 [dependencies]
-same-file = "1.0.6"
 clash-verge-dns-policy = { workspace = true }
 clash-verge-draft = { workspace = true }
 clash-verge-task = { workspace = true }

@@ -170,9 +170,17 @@ pub(crate) async fn profile_files_match(left: Option<&String>, right: Option<&St
     };
     let left = dir.join(left.as_str());
     let right = dir.join(right.as_str());
-    AsyncHandler::spawn_blocking(move || same_file::is_same_file(left, right).unwrap_or(false))
-        .await
-        .unwrap_or(false)
+    AsyncHandler::spawn_blocking(move || {
+        let resolve = |path: &std::path::Path| -> Option<std::path::PathBuf> {
+            if std::fs::symlink_metadata(path).ok()?.file_type().is_symlink() {
+                return None;
+            }
+            std::fs::canonicalize(path).ok()
+        };
+        resolve(&left).is_some_and(|left| resolve(&right).as_ref() == Some(&left))
+    })
+    .await
+    .unwrap_or(false)
 }
 
 use crate::config::Config;
