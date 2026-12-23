@@ -1189,6 +1189,7 @@ dependencies = [
  "rfd",
  "runas",
  "rustls",
+ "same-file",
  "serde",
  "serde_json",
  "serde_yaml_ng",

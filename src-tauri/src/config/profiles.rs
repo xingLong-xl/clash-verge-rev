@@ -136,12 +136,19 @@ pub(crate) async fn current_mapping(profiles: &IProfiles) -> Result<Mapping> {
                     Some(file) => dirs::app_profiles_dir()?.join(file.as_str()),
                     None => bail!("failed to get the file field"),
                 };
-                if let Some(body) = items.iter().find_map(|source| {
-                    (source.file == item.file)
-                        .then_some(source.file_data.as_deref())
-                        .flatten()
-                }) {
-                    return serde_yaml_ng::from_str(body).context("Invalid pending subscription");
+                for source in items {
+                    if let Some(body) = source.file_data.as_ref()
+                        && profile_files_match(source.file.as_ref(), item.file.as_ref()).await
+                    {
+                        let body = body.clone();
+                        return AsyncHandler::spawn_blocking(move || {
+                            super::mihomo_yaml::parse_profile(&body)?
+                                .into_mapping()?
+                                .context("Pending subscription is not a YAML mapping")
+                        })
+                        .await
+                        .context("Subscription parser task failed")?;
+                    }
                 }
                 return help::read_mapping(&file_path).await;
             }
@@ -149,6 +156,23 @@ pub(crate) async fn current_mapping(profiles: &IProfiles) -> Result<Mapping> {
         }
         _ => Ok(Mapping::new()),
     }
+}
+
+pub(crate) async fn profile_files_match(left: Option<&String>, right: Option<&String>) -> bool {
+    let (Some(left), Some(right)) = (left, right) else {
+        return false;
+    };
+    if left == right {
+        return true;
+    }
+    let Ok(dir) = dirs::app_profiles_dir() else {
+        return false;
+    };
+    let left = dir.join(left.as_str());
+    let right = dir.join(right.as_str());
+    AsyncHandler::spawn_blocking(move || same_file::is_same_file(left, right).unwrap_or(false))
+        .await
+        .unwrap_or(false)
 }
 
 use crate::config::Config;
@@ -881,6 +905,19 @@ async fn activate_selected_request(generation: u64, request: ActivationRequest) 
 mod tests {
     use super::*;
     use tauri_plugin_mihomo::models::Proxy;
+
+    #[tokio::test]
+    async fn pending_subscription_uses_the_existing_yaml_compatibility_parser() -> Result<()> {
+        let mut profiles: IProfiles =
+            serde_yaml_ng::from_str("current: a\nitems: [{uid: a, type: remote, file: source.yaml}]")?;
+        profiles.get_item_mut("a")?.file_data = Some(
+            "defaults: &defaults {type: vless}\nproxies: [{<<: *defaults, name: A, reality-opts: {short-id: 1234e123}}]".into(),
+        );
+        let mapping = current_mapping(&profiles).await?;
+        assert_eq!(mapping["proxies"][0]["type"], "vless");
+        assert_eq!(mapping["proxies"][0]["reality-opts"]["short-id"], "1234e123");
+        Ok(())
+    }
 
     #[tokio::test]
     async fn subscription_source_keeps_its_path_and_rolls_back_failed_metadata_saves() -> Result<()> {

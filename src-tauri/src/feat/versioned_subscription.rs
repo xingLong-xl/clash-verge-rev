@@ -161,7 +161,9 @@ async fn refresh_versioned_subscription(
                     .current
                     .as_deref()
                     .and_then(|uid| candidate.get_item(uid).ok());
-                let affects_runtime = current.is_some_and(|item| item.file.as_ref() == Some(&source.file));
+                let affects_runtime =
+                    profiles::profile_files_match(current.and_then(|item| item.file.as_ref()), Some(&source.file))
+                        .await;
                 let guard = if affects_runtime {
                     Some(
                         CoreManager::global()
