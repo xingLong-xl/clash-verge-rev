@@ -121,6 +121,7 @@
         "userAgent": "User Agent",
         "httpTimeout": "Тайм-аут HTTP-запроса",
         "updateInterval": "Интервал обновления",
+        "versionUrl": "Version endpoint URL",
         "useSystemProxy": "Использовать системный прокси для обновления",
         "useClashProxy": "Использовать Clash proxy для обновления",
         "acceptInvalidCerts": "Принимать недействительные сертификаты (ОПАСНО)",
@@ -130,14 +131,17 @@
         "remote": "Удалённый",
         "local": "Локальный"
       },
+      "hints": {
+        "versionUrl": "Returns JSON with an integer version. Leave empty to disable automatic updates for this subscription.",
+        "interval": "20–86400 seconds (24 hours). Default 60 seconds."
+      },
       "errors": {
+        "versionUrlInvalid": "Enter a valid HTTP or HTTPS version endpoint URL",
+        "intervalRange": "Enter a whole number from 20 to 86400 seconds",
         "typeRequired": "Выберите тип профиля",
         "urlRequired": "Введите URL подписки",
         "uidMissing": "Отсутствует идентификатор профиля",
         "saveFailed": "Не удалось сохранить профиль"
-      },
-      "warnings": {
-        "frequentUpdate": "Короткий интервал часто перезагружает ядро и обрывает активные соединения. Рекомендуется {{minutes}} минут (24 часа)."
       },
       "feedback": {
         "notifications": {

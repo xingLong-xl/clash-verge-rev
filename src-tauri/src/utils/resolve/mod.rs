@@ -53,9 +53,6 @@ pub(crate) fn resolve_setup_async() {
 async fn resolve_setup() {
     logging!(info, Type::ClashVergeRev, "Version: {}", env!("CARGO_PKG_VERSION"));
 
-    // Migrate before windows or timers can change the loaded config.
-    logging_error!(Type::Setup, init::migrate_short_update_intervals().await);
-
     #[cfg(target_os = "macos")]
     resolve_dock_show().await;
     init_startup_script().await;
@@ -154,17 +151,23 @@ async fn init_auto_backup() {
 
 fn init_silent_updater() {
     use crate::core::SilentUpdater;
-    use crate::core::handle::Handle;
-
-    logging!(debug, Type::Setup, "Initializing silent updater...");
 
     let app_handle = Handle::app_handle();
+    let has_endpoints = app_handle
+        .config()
+        .plugins
+        .0
+        .get("updater")
+        .and_then(|updater| updater.get("endpoints"))
+        .and_then(serde_json::Value::as_array)
+        .is_some_and(|endpoints| !endpoints.is_empty());
+    if !has_endpoints {
+        return;
+    }
     let app_handle = app_handle.clone();
     tokio::spawn(async move {
         SilentUpdater::global().start_background_check(app_handle).await;
     });
-
-    logging!(info, Type::Setup, "Silent updater initialized");
 }
 
 // Upstream has no session-end signal support on Linux; see crates/clash-verge-signal.

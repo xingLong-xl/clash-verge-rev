@@ -121,6 +121,7 @@
         "userAgent": "Kullanıcı Aracısı",
         "httpTimeout": "HTTP İsteği Zaman Aşımı",
         "updateInterval": "Güncelleme Aralığı",
+        "versionUrl": "Version endpoint URL",
         "useSystemProxy": "Sistem Vekil'ini Kullan",
         "useClashProxy": "Clash Vekil'ini Kullan",
         "acceptInvalidCerts": "Geçersiz Sertifikalara İzin Ver (Tehlikeli)",
@@ -130,14 +131,17 @@
         "remote": "Uzak",
         "local": "Yerel"
       },
+      "hints": {
+        "versionUrl": "Returns JSON with an integer version. Leave empty to disable automatic updates for this subscription.",
+        "interval": "20–86400 seconds (24 hours). Default 60 seconds."
+      },
       "errors": {
+        "versionUrlInvalid": "Enter a valid HTTP or HTTPS version endpoint URL",
+        "intervalRange": "Enter a whole number from 20 to 86400 seconds",
         "typeRequired": "Bir profil türü seçin",
         "urlRequired": "Bir abonelik URL’si girin",
         "uidMissing": "Profil tanımlayıcısı eksik",
         "saveFailed": "Profil kaydedilemedi"
-      },
-      "warnings": {
-        "frequentUpdate": "Kısa bir aralık çekirdeği o sıklıkta yeniden yükler ve mevcut bağlantıları koparır. {{minutes}} dakika (24 saat) önerilir."
       },
       "feedback": {
         "notifications": {

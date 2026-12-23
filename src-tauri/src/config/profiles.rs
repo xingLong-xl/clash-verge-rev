@@ -1,4 +1,7 @@
-use super::{PrfItem, PrfSelected, prfitem::build_profile};
+use super::{
+    PrfItem, PrfOption, PrfSelected,
+    prfitem::{build_profile, subscription_source},
+};
 use crate::core::notify::{Refresh, announce};
 use crate::{
     core::{handle, tray::Tray},
@@ -100,7 +103,7 @@ pub(crate) async fn save_profiles(profiles: &IProfiles) -> Result<()> {
     .await
 }
 
-async fn append_item(profiles: &mut IProfiles, item: &mut PrfItem) -> Result<()> {
+pub(crate) async fn append_item(profiles: &mut IProfiles, item: &mut PrfItem) -> Result<()> {
     if item.uid.is_none() {
         bail!("the uid should not be null");
     }
@@ -133,6 +136,13 @@ pub(crate) async fn current_mapping(profiles: &IProfiles) -> Result<Mapping> {
                     Some(file) => dirs::app_profiles_dir()?.join(file.as_str()),
                     None => bail!("failed to get the file field"),
                 };
+                if let Some(body) = items.iter().find_map(|source| {
+                    (source.file == item.file)
+                        .then_some(source.file_data.as_deref())
+                        .flatten()
+                }) {
+                    return serde_yaml_ng::from_str(body).context("Invalid pending subscription");
+                }
                 return help::read_mapping(&file_path).await;
             }
             bail!("failed to find the current profile \"uid:{current}\"");
@@ -145,7 +155,8 @@ use crate::config::Config;
 
 pub(crate) async fn create_profile(item: &PrfItem, file_data: Option<String>) -> Result<()> {
     let item = &mut build_profile(item, file_data).await?;
-    append_profile(item).await
+    append_profile(item).await?;
+    save_committed_profiles().await
 }
 
 /// Applies `edit` to the committed profiles; commits only when the edit succeeds.
@@ -179,7 +190,15 @@ pub(super) async fn append_to_profile_index(profiles: &Draft<IProfiles>, item: &
 
 pub(crate) async fn patch_profile_item(index: &str, item: &PrfItem) -> Result<()> {
     with_profiles_edit(|mut profiles| async move {
+        if let Some(options) = item.option.as_ref() {
+            super::prfitem::validate_update_options(options)?;
+        }
         profiles.patch_item(index, item)?;
+        let patched = profiles.get_item(index)?;
+        if patched.itype.as_deref() == Some("remote") && (item.url.is_some() || item.itype.is_some()) {
+            let url = patched.url.as_deref().context("Remote subscription has no URL")?;
+            subscription_source(url)?;
+        }
         save_profiles(&profiles).await?;
         Ok(profiles)
     })
@@ -215,6 +234,110 @@ pub(crate) async fn save_remote_refresh(uid: &str, url: &str, refresh: RemotePro
         Ok(profiles)
     })
     .await
+}
+
+#[derive(PartialEq)]
+pub(crate) struct RemoteProfileSnapshot {
+    pub uid: String,
+    pub url: String,
+    pub file: Option<String>,
+    pub options: Option<PrfOption>,
+}
+
+impl RemoteProfileSnapshot {
+    pub fn for_uid(profiles: &IProfiles, uid: &str) -> Option<Self> {
+        let item = profiles.get_item(uid).ok()?;
+        if item.itype.as_deref() != Some("remote") {
+            return None;
+        }
+        Some(Self {
+            uid: item.uid.clone()?,
+            url: item.url.clone()?,
+            file: item.file.clone(),
+            options: item.option.clone(),
+        })
+    }
+}
+
+pub(crate) async fn remote_source_bytes(target: &RemoteProfileSnapshot) -> Result<Option<Vec<u8>>> {
+    let Some(file) = target.file.as_ref() else {
+        return Ok(None);
+    };
+    let path = dirs::app_profiles_dir()?.join(file.as_str());
+    match fs::read(&path).await {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error).with_context(|| format!("Failed to read subscription {file}")),
+    }
+}
+
+pub(crate) struct ProfileSourceUpdate {
+    pub file: String,
+    pub staged_file: String,
+    body: String,
+    original: Option<Vec<u8>>,
+}
+
+impl ProfileSourceUpdate {
+    pub async fn persist_profiles(&self, profiles: &IProfiles) -> Result<()> {
+        let path = dirs::app_profiles_dir()?.join(self.file.as_str());
+        self.install_with(&path, save_profiles(profiles)).await
+    }
+
+    async fn install_with(
+        &self,
+        path: &std::path::Path,
+        persist: impl std::future::Future<Output = Result<()>>,
+    ) -> Result<()> {
+        let original = self
+            .original
+            .as_deref()
+            .map(std::str::from_utf8)
+            .transpose()
+            .context("Original subscription is not UTF-8")?;
+        help::save_yaml_str(path, &self.body, None).await?;
+        if let Err(error) = persist.await {
+            let restored = match original {
+                Some(body) => help::save_yaml_str(path, body, None).await,
+                None => fs::remove_file(path).await.map_err(Into::into),
+            };
+            if let Err(restore_error) = restored {
+                return Err(error).context(format!("Failed to restore subscription source: {restore_error:#}"));
+            }
+            return Err(error);
+        }
+        Ok(())
+    }
+}
+
+pub(crate) async fn stage_remote_refresh(
+    candidate: &mut IProfiles,
+    target: &RemoteProfileSnapshot,
+    refresh: RemoteProfileRefresh,
+    original: Option<Vec<u8>>,
+) -> Result<ProfileSourceUpdate> {
+    let item = candidate.get_item_mut(&target.uid)?;
+    item.apply_remote_refresh(
+        &target.url,
+        refresh.extra,
+        refresh.home,
+        refresh.updated,
+        &refresh.option,
+    )?;
+    let file = item
+        .file
+        .get_or_insert_with(|| format!("{}.yaml", help::get_uid("R")).into())
+        .clone();
+    let staged_file: String = format!("{}.yaml", help::get_uid("R")).into();
+    let path = dirs::app_profiles_dir()?.join(staged_file.as_str());
+    help::save_yaml_str(&path, refresh.body.as_str(), None).await?;
+    item.file_data = Some(refresh.body.clone());
+    Ok(ProfileSourceUpdate {
+        file,
+        staged_file,
+        body: refresh.body,
+        original,
+    })
 }
 
 fn selected_group<'a>(snapshot: &'a Proxies, name: &str) -> Option<SelectedGroup<'a>> {
@@ -758,6 +881,37 @@ async fn activate_selected_request(generation: u64, request: ActivationRequest) 
 mod tests {
     use super::*;
     use tauri_plugin_mihomo::models::Proxy;
+
+    #[tokio::test]
+    async fn subscription_source_keeps_its_path_and_rolls_back_failed_metadata_saves() -> Result<()> {
+        let dir = std::env::temp_dir().join(format!("verge-source-{}", help::get_uid("test")));
+        fs::create_dir_all(&dir).await?;
+        let path = dir.join("subscription.yaml");
+        for original in [Some(b"proxies: [old]".to_vec()), None] {
+            if let Some(bytes) = original.as_ref() {
+                fs::write(&path, bytes).await?;
+            } else {
+                let _ = fs::remove_file(&path).await;
+            }
+            let source = ProfileSourceUpdate {
+                file: "subscription.yaml".into(),
+                staged_file: "staged.yaml".into(),
+                body: "proxies: [new]".into(),
+                original: original.clone(),
+            };
+            assert!(
+                source
+                    .install_with(&path, async { anyhow::bail!("metadata write failed") })
+                    .await
+                    .is_err()
+            );
+            assert_eq!(fs::read(&path).await.ok(), original);
+            source.install_with(&path, async { Ok(()) }).await?;
+            assert_eq!(fs::read_to_string(&path).await?, "proxies: [new]");
+        }
+        fs::remove_dir_all(&dir).await?;
+        Ok(())
+    }
 
     fn selected(group: &str, node: &str) -> PrfSelected {
         PrfSelected {

@@ -412,10 +412,12 @@ export interface TranslationResources {
         }
         profileForm: {
           errors: {
+            intervalRange: string
             saveFailed: string
             typeRequired: string
             uidMissing: string
             urlRequired: string
+            versionUrlInvalid: string
           }
           feedback: {
             notifications: {
@@ -434,6 +436,11 @@ export interface TranslationResources {
             useClashProxy: string
             userAgent: string
             useSystemProxy: string
+            versionUrl: string
+          }
+          hints: {
+            interval: string
+            versionUrl: string
           }
           title: {
             create: string
@@ -442,9 +449,6 @@ export interface TranslationResources {
           types: {
             local: string
             remote: string
-          }
-          warnings: {
-            frequentUpdate: string
           }
         }
         proxiesEditor: {

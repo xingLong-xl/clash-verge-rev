@@ -128,9 +128,6 @@ pub async fn create_profile(item: ProfileCreate, file_data: Option<std::string::
     let file_data = file_data.map(String::from);
     match profiles::create_profile(&item, file_data).await {
         Ok(_) => {
-            save_committed_profiles()
-                .await
-                .with_error_code("PROFILE_CREATE_FAILED")?;
             logging_error!(Type::Timer, Timer::global().refresh().await);
             Ok(())
         }

@@ -7,7 +7,7 @@ use crate::{
 };
 use anyhow::{Context as _, Result};
 use clash_verge_draft::Draft;
-use clash_verge_logging::{Type, logging, logging_error};
+use clash_verge_logging::{Type, logging};
 use clash_verge_profile::SubscriptionSchedule as TaskSchedule;
 use futures::{FutureExt as _, StreamExt as _};
 use std::{collections::HashMap, panic::AssertUnwindSafe, time::Duration};
@@ -27,36 +27,18 @@ enum TimerCommand {
 
 struct TaskState {
     key: Option<Key>,
-    interval_minutes: u64,
+    interval_seconds: u64,
     running: bool,
     /// Disabled mid-update. Entry outlives removal so re-enabling reuses the `running` guard
     /// instead of building a fresh state that would fire a second update at zero delay.
     retired: bool,
 }
 
-async fn run_timer_profile_update_transition<Started, Update, UpdateFuture, Finished, Completed, Output>(
-    update_started: Started,
-    update_profile: Update,
-    update_finished: Finished,
-    update_completed: Completed,
-) where
-    Started: FnOnce(),
-    Update: FnOnce() -> UpdateFuture,
-    UpdateFuture: std::future::Future<Output = Output>,
-    Finished: FnOnce(std::thread::Result<Output>),
-    Completed: FnOnce(),
-{
-    update_started();
-    let result = AssertUnwindSafe(async { update_profile().await }).catch_unwind().await;
-    update_finished(result);
-    update_completed();
-}
-
 impl TaskState {
-    const fn new(key: Option<Key>, interval_minutes: u64) -> Self {
+    const fn new(key: Option<Key>, interval_seconds: u64) -> Self {
         Self {
             key,
-            interval_minutes,
+            interval_seconds,
             running: false,
             retired: false,
         }
@@ -150,13 +132,13 @@ impl Timer {
                             } else {
                                 tasks = schedule
                                     .into_iter()
-                                    .map(|(uid, schedule)| (uid, TaskState::new(None, schedule.interval_minutes)))
+                                    .map(|(uid, schedule)| (uid, TaskState::new(None, schedule.interval_seconds)))
                                     .collect();
                             }
                             let _ = reply.send(());
                         }
                         Some(TimerCommand::NextUpdateTime(uid, reply)) => {
-                            let next = Self::next_update_time(&tasks, &profiles.latest_arc(), &uid);
+                            let next = Self::next_update_time(&queue, &tasks, &uid);
                             let _ = reply.send(next);
                         }
                         Some(TimerCommand::TaskFinished(uid)) => {
@@ -207,7 +189,7 @@ impl Timer {
             // Re-enabled before retirement took effect; finish_task re-arms it.
             state.retired = false;
 
-            if state.interval_minutes == schedule.interval_minutes {
+            if state.interval_seconds == schedule.interval_seconds {
                 continue;
             }
 
@@ -225,16 +207,16 @@ impl Timer {
         logging!(
             debug,
             Type::Timer,
-            "Added timer task: uid={}, interval={}min, first fire in {}s",
+            "Added timer task: uid={}, interval={}s, first fire in {}s",
             uid,
-            schedule.interval_minutes,
+            schedule.interval_seconds,
             schedule.first_delay.as_secs()
         );
-        tasks.insert(uid, TaskState::new(Some(key), schedule.interval_minutes));
+        tasks.insert(uid, TaskState::new(Some(key), schedule.interval_seconds));
     }
 
     fn update_task_interval(queue: &mut DelayQueue<String>, uid: &str, state: &mut TaskState, schedule: &TaskSchedule) {
-        state.interval_minutes = schedule.interval_minutes;
+        state.interval_seconds = schedule.interval_seconds;
 
         if let Some(key) = state.key.as_ref() {
             queue.reset(key, schedule.first_delay);
@@ -245,9 +227,9 @@ impl Timer {
         logging!(
             debug,
             Type::Timer,
-            "Updated timer task interval: uid={}, interval={}min, next fire in {}s",
+            "Updated timer task interval: uid={}, interval={}s, next fire in {}s",
             uid,
-            schedule.interval_minutes,
+            schedule.interval_seconds,
             schedule.first_delay.as_secs()
         );
     }
@@ -289,7 +271,7 @@ impl Timer {
 
         // Full interval, not from `updated`: a failed run leaves `updated` in the past, so
         // counting from it would retry at zero delay and spin.
-        let key = Self::schedule_task(queue, &uid, TaskSchedule::interval_duration(state.interval_minutes));
+        let key = Self::schedule_task(queue, &uid, TaskSchedule::interval_duration(state.interval_seconds));
         state.key = Some(key);
     }
 
@@ -314,39 +296,29 @@ impl Timer {
         result.await.ok().flatten()
     }
 
-    fn next_update_time(tasks: &HashMap<String, TaskState>, profiles: &IProfiles, uid: &str) -> Option<i64> {
+    fn next_update_time(queue: &DelayQueue<String>, tasks: &HashMap<String, TaskState>, uid: &str) -> Option<i64> {
         let task = tasks.get(uid).filter(|task| !task.retired)?;
-        let updated = profiles.get_item(uid).ok()?.updated;
-        TaskSchedule::reported_deadline(task.interval_minutes, updated)
+        let key = task.key.as_ref()?;
+        let remaining = queue
+            .deadline(key)
+            .saturating_duration_since(tokio::time::Instant::now());
+        chrono::Local::now()
+            .timestamp()
+            .checked_add(i64::try_from(remaining.as_secs()).ok()?)
     }
 
-    fn emit_update_event(uid: &str, is_start: bool) {
-        if is_start {
-            super::handle::Handle::notify_profile_update_started(uid);
-        } else {
-            super::handle::Handle::notify_profile_update_completed(uid);
-        }
-    }
-
-    #[tracing::instrument(skip_all, level = "info", fields(uid = %uid))]
+    #[tracing::instrument(skip_all, level = "debug", fields(uid = %uid))]
     async fn async_task(uid: &String) {
-        logging!(debug, Type::Timer, "Running timer task for profile: {}", uid);
-
-        run_timer_profile_update_transition(
-            || Self::emit_update_event(uid, true),
-            || feat::update_profile(uid, None, false),
-            |result| match result {
-                Ok(Ok(_)) => {
-                    logging!(debug, Type::Timer, "timer task completed for uid: {}", uid);
-                }
-                Ok(Err(e)) => {
-                    logging_error!(Type::Timer, "Failed to update profile uid {}: {e:#}", uid);
-                }
-                Err(_) => logging!(error, Type::Timer, "Profile update worker panicked"),
-            },
-            || Self::emit_update_event(uid, false),
-        )
-        .await;
+        match AssertUnwindSafe(feat::check_profile_version(uid)).catch_unwind().await {
+            Ok(Ok(())) => {}
+            Ok(Err(_)) => logging!(debug, Type::Timer, "Background version check failed for uid: {}", uid),
+            Err(_) => logging!(
+                debug,
+                Type::Timer,
+                "Background version worker panicked for uid: {}",
+                uid
+            ),
+        }
     }
 
     async fn wait_until_resolve_done(max_wait: Duration) {
@@ -362,35 +334,13 @@ impl Timer {
 
 #[cfg(test)]
 mod tests {
-    use super::{TaskSchedule, Timer, run_timer_profile_update_transition};
+    use super::{TaskSchedule, Timer};
     use crate::config::{PrfItem, PrfOption};
     use futures::StreamExt as _;
-    use parking_lot::Mutex;
     use std::collections::HashMap;
-    use std::{
-        sync::{
-            Arc,
-            atomic::{AtomicBool, Ordering},
-        },
-        task::Poll,
-        time::Duration,
-    };
-    use tokio::sync::Barrier;
+    use std::{task::Poll, time::Duration};
     use tokio_util::time::DelayQueue;
     use tristr::alias::String;
-
-    struct CancellationProbe {
-        cancelled: Arc<AtomicBool>,
-        completed: Arc<AtomicBool>,
-    }
-
-    impl Drop for CancellationProbe {
-        fn drop(&mut self) {
-            if !self.completed.load(Ordering::Acquire) {
-                self.cancelled.store(true, Ordering::Release);
-            }
-        }
-    }
 
     fn remote_profile(uid: &str, allow_auto_update: Option<bool>, update_interval: Option<u64>) -> PrfItem {
         PrfItem {
@@ -398,7 +348,8 @@ mod tests {
             itype: Some("remote".into()),
             option: Some(PrfOption {
                 allow_auto_update,
-                update_interval,
+                update_interval_seconds: update_interval,
+                version_url: Some("https://example.org/version".into()),
                 ..PrfOption::default()
             }),
             ..PrfItem::default()
@@ -417,15 +368,17 @@ mod tests {
 
         let map = Timer::gen_map_from_items(&items, false);
 
-        assert_eq!(map.len(), 2);
-        assert_eq!(map.get("enabled").map(|s| s.interval_minutes), Some(30));
-        assert_eq!(map.get("missing-flag").map(|s| s.interval_minutes), Some(30));
+        assert_eq!(map.len(), 4);
+        assert_eq!(map.get("zero-interval").map(|s| s.interval_seconds), Some(20));
+        assert_eq!(map.get("missing-interval").map(|s| s.interval_seconds), Some(60));
+        assert_eq!(map.get("enabled").map(|s| s.interval_seconds), Some(30));
+        assert_eq!(map.get("missing-flag").map(|s| s.interval_seconds), Some(30));
     }
 
     #[test]
     fn first_fire_counts_from_the_last_update_not_from_now() {
         const NOW: i64 = 1_700_000_000;
-        const HOUR: u64 = 60;
+        const HOUR: u64 = 3600;
 
         let fresh = TaskSchedule::new(HOUR, Some(NOW as usize), NOW);
         assert_eq!(
@@ -441,7 +394,7 @@ mod tests {
             "half the interval already spent leaves half of it, not a fresh hour"
         );
 
-        let raised = TaskSchedule::new(1440, Some((NOW - 1439 * 60) as usize), NOW);
+        let raised = TaskSchedule::new(86_400, Some((NOW - 1439 * 60) as usize), NOW);
         assert_eq!(raised.first_delay, Duration::from_secs(60));
 
         let overdue = TaskSchedule::new(HOUR, Some((NOW - 7200) as usize), NOW);
@@ -502,7 +455,7 @@ mod tests {
         let mut map = HashMap::new();
         map.insert(
             String::from("uid"),
-            TaskSchedule::new(1440, Some((NOW - 1439 * 60) as usize), NOW),
+            TaskSchedule::new(86_400, Some((NOW - 1439 * 60) as usize), NOW),
         );
         Timer::apply_timer_map(&mut queue, &mut tasks, map);
 
@@ -532,7 +485,7 @@ mod tests {
 
         let mut queue = DelayQueue::new();
         let mut tasks = HashMap::new();
-        let schedule = || TaskSchedule::new(60, Some((NOW - 7200) as usize), NOW);
+        let schedule = || TaskSchedule::new(3600, Some((NOW - 7200) as usize), NOW);
 
         let mut map = HashMap::new();
         map.insert(String::from("uid"), schedule());
@@ -570,7 +523,7 @@ mod tests {
         let mut map = HashMap::new();
         map.insert(
             String::from("uid"),
-            TaskSchedule::new(60, Some((NOW - 7200) as usize), NOW),
+            TaskSchedule::new(3600, Some((NOW - 7200) as usize), NOW),
         );
         Timer::apply_timer_map(&mut queue, &mut tasks, map);
         assert_eq!(take_expired(&mut queue).await.as_deref(), Some("uid"));
@@ -585,66 +538,5 @@ mod tests {
         );
         tokio::time::advance(Duration::from_secs(7200)).await;
         assert!(nothing_due(&mut queue).await, "and must never be scheduled again");
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn timer_profile_update_runs_past_former_deadline_and_pairs_events() -> anyhow::Result<()> {
-        let calls = Arc::new(Mutex::new(Vec::new()));
-        let update_started = Arc::new(Barrier::new(2));
-        let release_update = Arc::new(Barrier::new(2));
-        let update_cancelled = Arc::new(AtomicBool::new(false));
-        let update_completed = Arc::new(AtomicBool::new(false));
-
-        let mut update = Box::pin(run_timer_profile_update_transition(
-            {
-                let calls = Arc::clone(&calls);
-                move || calls.lock().push("update-started")
-            },
-            {
-                let update_started = Arc::clone(&update_started);
-                let release_update = Arc::clone(&release_update);
-                let update_cancelled = Arc::clone(&update_cancelled);
-                let update_completed = Arc::clone(&update_completed);
-                move || async move {
-                    let _probe = CancellationProbe {
-                        cancelled: update_cancelled,
-                        completed: Arc::clone(&update_completed),
-                    };
-                    update_started.wait().await;
-                    release_update.wait().await;
-                    update_completed.store(true, Ordering::Release);
-                    Ok::<(), anyhow::Error>(())
-                }
-            },
-            {
-                let calls = Arc::clone(&calls);
-                move |result| {
-                    assert!(matches!(result, Ok(Ok(()))));
-                    calls.lock().push("terminal-result");
-                }
-            },
-            {
-                let calls = Arc::clone(&calls);
-                move || calls.lock().push("update-completed")
-            },
-        ));
-
-        assert!(matches!(futures::poll!(update.as_mut()), Poll::Pending));
-        update_started.wait().await;
-        tokio::time::advance(Duration::from_secs(41)).await;
-
-        assert!(matches!(futures::poll!(update.as_mut()), Poll::Pending));
-        assert!(!update_cancelled.load(Ordering::Acquire));
-        assert_eq!(&*calls.lock(), &["update-started"]);
-
-        release_update.wait().await;
-        update.await;
-        assert!(update_completed.load(Ordering::Acquire));
-        assert!(!update_cancelled.load(Ordering::Acquire));
-        assert_eq!(
-            &*calls.lock(),
-            &["update-started", "terminal-result", "update-completed"]
-        );
-        Ok(())
     }
 }

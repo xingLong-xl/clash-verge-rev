@@ -121,6 +121,7 @@
         "userAgent": "使用者代理",
         "httpTimeout": "HTTP Request Timeout",
         "updateInterval": "更新間隔",
+        "versionUrl": "Version endpoint URL",
         "useSystemProxy": "使用系統代理更新",
         "useClashProxy": "使用內核代理更新",
         "acceptInvalidCerts": "允許無效憑證（危險）",
@@ -130,14 +131,17 @@
         "remote": "遠端",
         "local": "本機"
       },
+      "hints": {
+        "versionUrl": "Returns JSON with an integer version. Leave empty to disable automatic updates for this subscription.",
+        "interval": "20–86400 seconds (24 hours). Default 60 seconds."
+      },
       "errors": {
+        "versionUrlInvalid": "Enter a valid HTTP or HTTPS version endpoint URL",
+        "intervalRange": "Enter a whole number from 20 to 86400 seconds",
         "typeRequired": "請選擇訂閱類型",
         "urlRequired": "請輸入訂閱連結",
         "uidMissing": "缺少訂閱識別碼",
         "saveFailed": "儲存訂閱失敗"
-      },
-      "warnings": {
-        "frequentUpdate": "間隔過短會頻繁觸發核心重新載入並中斷現有連線，建議使用預設值 {{minutes}} 分鐘（24 小時）"
       },
       "feedback": {
         "notifications": {

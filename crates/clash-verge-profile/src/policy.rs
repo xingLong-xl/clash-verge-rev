@@ -31,10 +31,15 @@ impl IProfiles {
     }
 
     pub fn patch_changes_timer(&self, uid: &str, patch: &PrfItem) -> bool {
-        let Some(new) = &patch.option else { return false };
         let Ok(item) = self.get_item(uid) else { return false };
+        if patch.url.as_ref().is_some_and(|url| item.url.as_ref() != Some(url)) || patch.itype.is_some() {
+            return true;
+        }
+        let Some(new) = &patch.option else { return false };
         let old = item.option.as_ref();
         old.and_then(|o| o.update_interval) != new.update_interval
+            || old.and_then(|o| o.update_interval_seconds) != new.update_interval_seconds
+            || old.and_then(|o| o.version_url.as_ref()) != new.version_url.as_ref()
             || old.and_then(|o| o.allow_auto_update) != new.allow_auto_update
     }
 
@@ -63,10 +68,19 @@ impl IProfiles {
 }
 
 impl PrfOption {
+    pub fn check_interval_seconds(&self) -> u64 {
+        self.update_interval_seconds
+            .or_else(|| self.update_interval.map(|minutes| minutes.saturating_mul(60)))
+            .unwrap_or(60)
+            .clamp(20, 86_400)
+    }
+
     pub fn for_local(source: Option<&Self>) -> Self {
         let Some(source) = source else { return Self::default() };
         Self {
             update_interval: source.update_interval,
+            update_interval_seconds: source.update_interval_seconds,
+            version_url: source.version_url.clone(),
             merge: source.merge.clone(),
             script: source.script.clone(),
             rules: source.rules.clone(),
@@ -79,6 +93,7 @@ impl PrfOption {
     pub fn for_remote(source: Option<&Self>, server_interval: Option<u64>) -> Self {
         let mut options = Self::for_local(source);
         options.update_interval = options.update_interval.or(server_interval);
+        options.update_interval_seconds = Some(source.map_or(60, Self::check_interval_seconds));
         options.allow_auto_update = Some(source.and_then(|o| o.allow_auto_update).unwrap_or(true));
         options
     }
@@ -131,7 +146,13 @@ impl PrfItem {
         self.extra = extra;
         self.home = home;
         self.updated = Some(updated);
-        self.option = PrfOption::merge(self.option.as_ref(), Some(option));
+        let mut refreshed = option.clone();
+        if let Some(current) = self.option.as_ref() {
+            refreshed.version_url = current.version_url.clone();
+            refreshed.update_interval_seconds = current.update_interval_seconds;
+            refreshed.allow_auto_update = current.allow_auto_update;
+        }
+        self.option = PrfOption::merge(self.option.as_ref(), Some(&refreshed));
         Ok(())
     }
 }
@@ -139,6 +160,32 @@ impl PrfItem {
 #[cfg(test)]
 mod tests {
     use crate::*;
+
+    #[test]
+    fn refresh_preserves_polling_preferences_changed_during_download() -> Result<(), Box<dyn std::error::Error>> {
+        let mut item: PrfItem = serde_yaml_ng::from_str(
+            "type: remote\nurl: https://example.org/sub\noption: {version_url: 'https://example.org/old', update_interval_seconds: 60, allow_auto_update: true}",
+        )?;
+        let stale = PrfOption::for_remote(item.option.as_ref(), None);
+        item.option = Some(PrfOption {
+            version_url: Some("https://example.org/new".into()),
+            update_interval_seconds: Some(120),
+            allow_auto_update: Some(false),
+            ..PrfOption::default()
+        });
+        item.apply_remote_refresh("https://example.org/sub", None, None, 1, &stale)?;
+        let current = item.option.as_ref().ok_or("missing options")?;
+        assert_eq!(current.version_url.as_deref(), Some("https://example.org/new"));
+        assert_eq!(current.update_interval_seconds, Some(120));
+        assert_eq!(current.allow_auto_update, Some(false));
+        item.option = Some(PrfOption::default());
+        item.apply_remote_refresh("https://example.org/sub", None, None, 2, &stale)?;
+        let current = item.option.as_ref().ok_or("missing options")?;
+        assert!(current.version_url.is_none());
+        assert!(current.update_interval_seconds.is_none());
+        assert!(current.allow_auto_update.is_none());
+        Ok(())
+    }
 
     #[test]
     fn patch_validates_before_lookup_and_replaces_options() -> Result<(), Box<dyn std::error::Error>> {

@@ -14,6 +14,7 @@ use url::{Url, form_urlencoded};
 pub struct SubscriptionDocument<'a> {
     pub body: &'a str,
     pub filename: Option<String>,
+    pub has_nodes_or_providers: bool,
     pub usage: Option<SubscriptionUsage>,
     pub update_interval_minutes: Option<u64>,
     pub home: Option<String>,
@@ -38,6 +39,10 @@ pub fn parse_subscription_url(input: &str) -> Result<Url, url::ParseError> {
             .extend_pairs(form_urlencoded::parse(&path.as_bytes()[index + 1..]));
     }
     Ok(url)
+}
+
+pub fn is_allowed_subscription_url(url: &Url) -> bool {
+    matches!(url.scheme(), "http" | "https") && url.has_host()
 }
 
 pub fn decode_subscription<'a>(
@@ -78,6 +83,14 @@ pub fn decode_subscription<'a>(
     Ok(SubscriptionDocument {
         body,
         filename: subscription_filename(url, headers),
+        has_nodes_or_providers: yaml
+            .get("proxies")
+            .and_then(serde_yaml_ng::Value::as_sequence)
+            .is_some_and(|nodes| !nodes.is_empty())
+            || yaml
+                .get("proxy-providers")
+                .and_then(serde_yaml_ng::Value::as_mapping)
+                .is_some_and(|providers| !providers.is_empty()),
         usage,
         update_interval_minutes,
         home,
@@ -297,6 +310,46 @@ mod tests {
         let document = decode_subscription(&url, &headers, "proxies: []")?;
         assert_eq!(document.update_interval_minutes, None);
         assert_eq!(document.filename.as_deref(), Some("My Profile.yaml"));
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod managed_tests {
+    use super::*;
+
+    #[test]
+    fn identifies_empty_and_nonempty_subscription_sources() -> Result<(), Box<dyn std::error::Error>> {
+        let url = Url::parse("https://seabeyond.win/subscription")?;
+        for (body, nonempty) in [
+            ("proxies: []", false),
+            ("proxies: null\nproxy-providers: {}", false),
+            ("proxies: [{name: example, type: direct}]", true),
+            ("proxy-providers: {example: {type: file, path: nodes.yaml}}", true),
+        ] {
+            let document = decode_subscription(&url, &HeaderMap::new(), body)?;
+            assert_eq!(document.has_nodes_or_providers, nonempty, "{body}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn accepts_subscription_urls_from_any_web_host() -> Result<(), Box<dyn std::error::Error>> {
+        for input in [
+            "https://sub.seabeyond.win/s/fixture",
+            "https://sky2cloud.com/sub",
+            "https://example.org/sub",
+            "https://sky2cloud.com.example.org/sub",
+            "http://127.0.0.1:8100/sub",
+            "http://example.net/sub",
+            "https://user:secret@example.org/sub",
+            "https://[::1]/sub",
+        ] {
+            assert!(is_allowed_subscription_url(&Url::parse(input)?), "{input}");
+        }
+        for input in ["file:///tmp/sub.yaml", "ftp://example.org/sub", "data:text/plain,hello"] {
+            assert!(!is_allowed_subscription_url(&Url::parse(input)?), "{input}");
+        }
         Ok(())
     }
 }

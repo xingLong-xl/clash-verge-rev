@@ -121,6 +121,7 @@
         "userAgent": "عامل کاربر",
         "httpTimeout": "HTTP Request Timeout",
         "updateInterval": "فاصله زمانی به‌روزرسانی",
+        "versionUrl": "Version endpoint URL",
         "useSystemProxy": "استفاده از پراکسی سیستم",
         "useClashProxy": "استفاده از پراکسی Clash",
         "acceptInvalidCerts": "پذیرش گواهی‌نامه‌های نامعتبر (خطرناک)",
@@ -130,14 +131,17 @@
         "remote": "از راه دور",
         "local": "محلی"
       },
+      "hints": {
+        "versionUrl": "Returns JSON with an integer version. Leave empty to disable automatic updates for this subscription.",
+        "interval": "20–86400 seconds (24 hours). Default 60 seconds."
+      },
       "errors": {
+        "versionUrlInvalid": "Enter a valid HTTP or HTTPS version endpoint URL",
+        "intervalRange": "Enter a whole number from 20 to 86400 seconds",
         "typeRequired": "نوع پروفایل را انتخاب کنید",
         "urlRequired": "نشانی اشتراک را وارد کنید",
         "uidMissing": "شناسه پروفایل موجود نیست",
         "saveFailed": "ذخیره پروفایل ناموفق بود"
-      },
-      "warnings": {
-        "frequentUpdate": "بازهٔ کوتاه باعث بارگذاری مکرر هسته و قطع اتصال‌های فعال می‌شود. {{minutes}} دقیقه (۲۴ ساعت) توصیه می‌شود."
       },
       "feedback": {
         "notifications": {

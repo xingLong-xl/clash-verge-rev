@@ -10,8 +10,7 @@ use crate::{
 };
 use anyhow::{Context as _, Result, bail};
 use clash_verge_profile::{CompanionKind, RemoteProfileRefresh};
-use clash_verge_subscription::{decode_subscription, parse_subscription_url};
-use std::time::Duration;
+use clash_verge_subscription::{decode_subscription, is_allowed_subscription_url, parse_subscription_url};
 use tauri::Url;
 use tokio::fs;
 use tristr::alias::String;
@@ -38,28 +37,28 @@ pub(super) async fn build_profile(item: &PrfItem, file_data: Option<String>) -> 
     }
 }
 
-async fn append_companion_item(item: &mut PrfItem) -> Result<String> {
-    profiles::append_profile(item).await?;
-    item.uid
-        .clone()
-        .ok_or_else(|| anyhow::anyhow!("appended companion item has no uid"))
+fn missing_companion_items(options: &mut PrfOption) -> Vec<PrfItem> {
+    let mut items = Vec::new();
+    macro_rules! add_companion {
+        ($field:ident, $item:expr) => {
+            if options.$field.is_none() {
+                let item = $item;
+                options.$field = item.uid.clone();
+                items.push(item);
+            }
+        };
+    }
+    add_companion!(merge, build_merge_profile(None));
+    add_companion!(script, build_script_profile(None));
+    add_companion!(rules, from_rules());
+    add_companion!(proxies, from_proxies());
+    add_companion!(groups, from_groups());
+    items
 }
 
 async fn append_missing_companions(mut options: PrfOption) -> Result<PrfOption> {
-    if options.merge.is_none() {
-        options.merge = Some(append_companion_item(&mut build_merge_profile(None)).await?);
-    }
-    if options.script.is_none() {
-        options.script = Some(append_companion_item(&mut build_script_profile(None)).await?);
-    }
-    if options.rules.is_none() {
-        options.rules = Some(append_companion_item(&mut from_rules()).await?);
-    }
-    if options.proxies.is_none() {
-        options.proxies = Some(append_companion_item(&mut from_proxies()).await?);
-    }
-    if options.groups.is_none() {
-        options.groups = Some(append_companion_item(&mut from_groups()).await?);
+    for mut item in missing_companion_items(&mut options) {
+        profiles::append_profile(&mut item).await?;
     }
     Ok(options)
 }
@@ -79,6 +78,7 @@ async fn from_local(item: &PrfItem, file_data: Option<String>) -> Result<PrfItem
 pub(crate) struct DownloadedSubscription {
     url: Url,
     suggested_name: Option<std::string::String>,
+    pub(crate) has_nodes_or_providers: bool,
     extra: Option<PrfExtra>,
     update_interval_minutes: Option<u64>,
     home: Option<String>,
@@ -91,7 +91,19 @@ pub(crate) async fn build_remote_profile(
     desc: Option<&String>,
     option: Option<&PrfOption>,
 ) -> Result<PrfItem> {
-    let mut downloaded = download_subscription(url, option, subscription_proxy(option)).await?;
+    if let Some(option) = option {
+        validate_update_options(option)?;
+    }
+    let downloaded = download_subscription(url, option, subscription_proxy(option)).await?;
+    assemble_remote_profile(downloaded, name, desc, option).await
+}
+
+async fn assemble_remote_profile(
+    mut downloaded: DownloadedSubscription,
+    name: Option<&String>,
+    desc: Option<&String>,
+    option: Option<&PrfOption>,
+) -> Result<PrfItem> {
     let uid = help::get_uid("R").into();
     let suggested_name = downloaded.suggested_name.take();
     let url = downloaded.url.as_str().into();
@@ -109,36 +121,71 @@ pub(crate) fn subscription_proxy(options: Option<&PrfOption>) -> ProxyType {
     }
 }
 
+pub(crate) fn subscription_source(url: &str) -> Result<Url> {
+    let url = parse_subscription_url(url).map_err(|error| anyhow::anyhow!("invalid subscription URL: {error}"))?;
+    anyhow::ensure!(
+        is_allowed_subscription_url(&url),
+        "Subscription URL must use HTTP or HTTPS"
+    );
+    Ok(url)
+}
+
+pub(crate) fn validate_update_options(options: &PrfOption) -> Result<()> {
+    if let Some(seconds) = options.update_interval_seconds {
+        anyhow::ensure!(
+            (20..=86_400).contains(&seconds),
+            "Check interval must be between 20 and 86400 seconds"
+        );
+    }
+    if let Some(value) = options
+        .version_url
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        let url = Url::parse(value).context("Invalid version endpoint URL")?;
+        anyhow::ensure!(
+            is_allowed_subscription_url(&url),
+            "Version endpoint must use HTTP or HTTPS"
+        );
+    }
+    Ok(())
+}
+
 pub(crate) async fn download_subscription(
     url: &str,
     option: Option<&PrfOption>,
     proxy: ProxyType,
 ) -> Result<DownloadedSubscription> {
-    let accept_invalid_certs = option.is_some_and(|o| o.danger_accept_invalid_certs.unwrap_or(false));
-    let user_agent = option.and_then(|o| o.user_agent.clone());
-    let timeout = option.and_then(|o| o.timeout_seconds).unwrap_or(20);
-    let url = parse_subscription_url(url).map_err(|e| {
-        let input = help::mask_url(url);
-        anyhow::anyhow!("failed to parse subscription URL: {e:?}, input: {input}")
-    })?;
-
-    let resp = match NetworkManager::new()
-        .get(
-            url.as_str(),
+    let url = subscription_source(url)?;
+    let response = NetworkManager::new()
+        .get_guarded(
+            &url,
             proxy,
-            Some(timeout),
-            user_agent.map(std::string::String::from),
-            accept_invalid_certs,
+            option.and_then(|option| option.timeout_seconds).unwrap_or(20),
+            option
+                .and_then(|option| option.user_agent.as_ref())
+                .map(ToString::to_string),
+            is_allowed_subscription_url,
+            option.is_some_and(|options| options.danger_accept_invalid_certs.unwrap_or(false)),
         )
         .await
-    {
-        Ok(r) => r,
-        Err(e) => {
-            tokio::time::sleep(Duration::from_millis(100)).await;
-            return Err(e).context("failed to fetch remote profile");
-        }
-    };
+        .map_err(|error| {
+            let detail = error.downcast_ref::<reqwest::Error>().map_or("request failed", |e| {
+                if e.is_redirect() {
+                    "redirect failed or was not allowed"
+                } else if e.is_timeout() {
+                    "request timed out"
+                } else {
+                    "request failed"
+                }
+            });
+            anyhow::anyhow!("failed to fetch remote profile: {detail}")
+        })?;
+    decode_download(url, &response)
+}
 
+fn decode_download(url: Url, resp: &crate::utils::network::HttpResponse) -> Result<DownloadedSubscription> {
     let status_code = resp.status();
     if !status_code.is_success() {
         bail!("failed to fetch remote profile with status {status_code}")
@@ -153,6 +200,7 @@ pub(crate) async fn download_subscription(
     });
     Ok(DownloadedSubscription {
         suggested_name: document.filename,
+        has_nodes_or_providers: document.has_nodes_or_providers,
         update_interval_minutes: document.update_interval_minutes,
         home: document.home.map(Into::into),
         body: document.body.into(),
@@ -165,14 +213,29 @@ pub(crate) async fn prepare_remote_refresh(
     downloaded: DownloadedSubscription,
     option: Option<&PrfOption>,
 ) -> Result<RemoteProfileRefresh> {
-    let options = append_missing_companions(PrfOption::for_remote(option, downloaded.update_interval_minutes)).await?;
-    Ok(RemoteProfileRefresh {
+    let mut refresh = remote_refresh(downloaded, option);
+    refresh.option = append_missing_companions(refresh.option).await?;
+    Ok(refresh)
+}
+
+pub(crate) fn prepare_versioned_refresh(
+    downloaded: DownloadedSubscription,
+    option: Option<&PrfOption>,
+) -> (RemoteProfileRefresh, Vec<PrfItem>) {
+    let mut refresh = remote_refresh(downloaded, option);
+    let companions = missing_companion_items(&mut refresh.option);
+    (refresh, companions)
+}
+
+fn remote_refresh(downloaded: DownloadedSubscription, option: Option<&PrfOption>) -> RemoteProfileRefresh {
+    let options = PrfOption::for_remote(option, downloaded.update_interval_minutes);
+    RemoteProfileRefresh {
         extra: downloaded.extra,
         home: downloaded.home,
         updated: chrono::Local::now().timestamp() as usize,
         option: options,
         body: downloaded.body,
-    })
+    }
 }
 
 pub(super) fn build_merge_profile(uid: Option<String>) -> PrfItem {
@@ -237,6 +300,32 @@ mod tests {
         net::TcpListener,
     };
 
+    #[test]
+    fn update_preferences_validate_seconds_and_allow_any_web_host() {
+        for (seconds, valid) in [(19, false), (20, true), (86_400, true), (86_401, false)] {
+            let options = PrfOption {
+                update_interval_seconds: Some(seconds),
+                version_url: Some("https://another.example/version".into()),
+                ..Default::default()
+            };
+            assert_eq!(validate_update_options(&options).is_ok(), valid);
+        }
+        assert!(
+            validate_update_options(&PrfOption {
+                version_url: Some("".into()),
+                ..Default::default()
+            })
+            .is_ok()
+        );
+        assert!(
+            validate_update_options(&PrfOption {
+                version_url: Some("file:///tmp/version.json".into()),
+                ..Default::default()
+            })
+            .is_err()
+        );
+    }
+
     #[tokio::test]
     async fn masks_invalid_subscription_url() -> Result<()> {
         let input = "https://example.com:bad/long-synthetic-segment?key=synthetic";
@@ -244,10 +333,8 @@ mod tests {
             .await
             .err()
             .context("expected an invalid port")?;
-        assert_eq!(
-            error.to_string(),
-            "failed to parse subscription URL: InvalidPort, input: https://example.com:bad/***?key=***"
-        );
+        assert!(error.to_string().contains("invalid subscription URL"));
+        assert!(!error.to_string().contains("synthetic"));
         Ok(())
     }
 
@@ -290,12 +377,19 @@ mod tests {
             groups: Some("test-groups".into()),
             ..Default::default()
         };
-        let item: clash_verge_profile::PrfItem = build_remote_profile(&url, None, None, Some(&option)).await?;
+        let response = NetworkManager::new()
+            .get(&url, ProxyType::None, Some(5), None, false)
+            .await?;
+        let first_download = decode_download(Url::parse(&url)?, &response)?;
+        let item = assemble_remote_profile(first_download, None, None, Some(&option)).await?;
         let refresh_option = PrfOption {
             update_interval: None,
             ..option
         };
-        let downloaded = download_subscription(&url, Some(&refresh_option), ProxyType::None).await?;
+        let response = NetworkManager::new()
+            .get(&url, ProxyType::None, Some(5), None, false)
+            .await?;
+        let downloaded = decode_download(Url::parse(&url)?, &response)?;
         let refresh = prepare_remote_refresh(downloaded, Some(&refresh_option)).await?;
         server.await??;
         assert_eq!(item.itype.as_deref(), Some("remote"));
@@ -317,6 +411,7 @@ mod tests {
             refresh.option,
             PrfOption {
                 update_interval: Some(120),
+                update_interval_seconds: Some(60),
                 ..fetched_option
             }
         );

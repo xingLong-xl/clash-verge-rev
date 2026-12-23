@@ -121,6 +121,7 @@
         "userAgent": "User Agent",
         "httpTimeout": "HTTP Request Timeout",
         "updateInterval": "Update Interval",
+        "versionUrl": "Version endpoint URL",
         "useSystemProxy": "Use System Proxy",
         "useClashProxy": "Use Clash Proxy",
         "acceptInvalidCerts": "Allows Invalid Certificates (Danger)",
@@ -130,14 +131,17 @@
         "remote": "Remote",
         "local": "Local"
       },
+      "hints": {
+        "versionUrl": "Returns JSON with an integer version. Leave empty to disable automatic updates for this subscription.",
+        "interval": "20–86400 seconds (24 hours). Default 60 seconds."
+      },
       "errors": {
+        "versionUrlInvalid": "Enter a valid HTTP or HTTPS version endpoint URL",
+        "intervalRange": "Enter a whole number from 20 to 86400 seconds",
         "typeRequired": "Select a profile type",
         "urlRequired": "Enter a subscription URL",
         "uidMissing": "The profile identifier is missing",
         "saveFailed": "Failed to save profile"
-      },
-      "warnings": {
-        "frequentUpdate": "A short interval reloads the core that often and drops existing connections. {{minutes}} minutes (24 hours) is recommended."
       },
       "feedback": {
         "notifications": {

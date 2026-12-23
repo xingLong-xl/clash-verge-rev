@@ -121,6 +121,7 @@
         "userAgent": "用户代理",
         "httpTimeout": "HTTP 请求超时",
         "updateInterval": "更新间隔",
+        "versionUrl": "版本接口 URL",
         "useSystemProxy": "使用系统代理更新",
         "useClashProxy": "使用内核代理更新",
         "acceptInvalidCerts": "允许无效证书（危险）",
@@ -130,14 +131,17 @@
         "remote": "远程",
         "local": "本地"
       },
+      "hints": {
+        "versionUrl": "接口返回包含整数 version 的 JSON。留空时，该订阅不会自动更新。",
+        "interval": "20～86400 秒（24 小时），默认 60 秒。"
+      },
       "errors": {
+        "versionUrlInvalid": "请输入有效的 HTTP 或 HTTPS 版本接口 URL",
+        "intervalRange": "请输入 20～86400 之间的整数秒数",
         "typeRequired": "请选择订阅类型",
         "urlRequired": "请输入订阅链接",
         "uidMissing": "缺少订阅标识",
         "saveFailed": "保存订阅失败"
-      },
-      "warnings": {
-        "frequentUpdate": "间隔过短会频繁触发内核重载并中断现有连接，建议使用默认值 {{minutes}} 分钟（24 小时）"
       },
       "feedback": {
         "notifications": {

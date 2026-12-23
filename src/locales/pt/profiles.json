@@ -121,6 +121,7 @@
         "userAgent": "User Agent",
         "httpTimeout": "Tempo limite HTTP",
         "updateInterval": "Intervalo de atualização",
+        "versionUrl": "Version endpoint URL",
         "useSystemProxy": "Usar proxy do sistema",
         "useClashProxy": "Usar proxy Clash",
         "acceptInvalidCerts": "Permitir certificados inválidos (perigoso)",
@@ -130,14 +131,17 @@
         "remote": "Remoto",
         "local": "Local"
       },
+      "hints": {
+        "versionUrl": "Returns JSON with an integer version. Leave empty to disable automatic updates for this subscription.",
+        "interval": "20–86400 seconds (24 hours). Default 60 seconds."
+      },
       "errors": {
+        "versionUrlInvalid": "Enter a valid HTTP or HTTPS version endpoint URL",
+        "intervalRange": "Enter a whole number from 20 to 86400 seconds",
         "typeRequired": "Selecione um tipo de perfil",
         "urlRequired": "Insira a URL da assinatura",
         "uidMissing": "O identificador do perfil está ausente",
         "saveFailed": "Falha ao salvar o perfil"
-      },
-      "warnings": {
-        "frequentUpdate": "Um intervalo curto recarrega o núcleo com essa frequência e derruba as conexões existentes. Recomendados: {{minutes}} minutos (24 horas)."
       },
       "feedback": {
         "notifications": {

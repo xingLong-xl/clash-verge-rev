@@ -34,8 +34,21 @@ export interface ProfileViewerRef {
 
 type ProfileViewerProps = Props & { ref?: Ref<ProfileViewerRef> }
 
-// 同后端 constants::profile::MIN_UPDATE_INTERVAL
-const MIN_UPDATE_INTERVAL = 1440
+const MIN_UPDATE_INTERVAL = 20
+const MAX_UPDATE_INTERVAL = 86_400
+const defaultProfile = {
+  type: 'remote',
+  name: '',
+  desc: '',
+  url: '',
+  option: {
+    with_proxy: false,
+    self_proxy: false,
+    allow_auto_update: true,
+    version_url: '',
+    update_interval_seconds: 60,
+  },
+}
 
 export function ProfileViewer({ onChange, ref }: ProfileViewerProps) {
   const { t } = useTranslation()
@@ -48,37 +61,42 @@ export function ProfileViewer({ onChange, ref }: ProfileViewerProps) {
 
   const { control, watch, setValue, reset, handleSubmit, getValues } =
     useForm<IProfileItem>({
-      defaultValues: {
-        type: 'remote',
-        name: '',
-        desc: '',
-        url: '',
-        option: {
-          with_proxy: false,
-          self_proxy: false,
-          allow_auto_update: true,
-        },
-      },
+      defaultValues: defaultProfile,
     })
 
   useImperativeHandle(
     ref,
     () => ({
       create: () => {
+        reset(defaultProfile)
         setOpenType('new')
         setOpen(true)
       },
       edit: (item: IProfileItem) => {
-        if (item) {
-          Object.entries(item).forEach(([key, value]) => {
-            setValue(key as any, value)
-          })
-        }
+        reset({
+          ...defaultProfile,
+          ...item,
+          option: {
+            ...defaultProfile.option,
+            ...item.option,
+            version_url: item.option?.version_url ?? '',
+            update_interval_seconds: Math.min(
+              MAX_UPDATE_INTERVAL,
+              Math.max(
+                MIN_UPDATE_INTERVAL,
+                item.option?.update_interval_seconds ??
+                  (item.option?.update_interval == null
+                    ? 60
+                    : item.option.update_interval * 60),
+              ),
+            ),
+          },
+        })
         setOpenType('edit')
         setOpen(true)
       },
     }),
-    [setValue],
+    [reset],
   )
 
   const handleOk = useLockFn(
@@ -98,10 +116,12 @@ export function ProfileViewer({ onChange, ref }: ProfileViewerProps) {
         } else if (option) {
           option.timeout_seconds = undefined
         }
-        if (option?.update_interval) {
-          option.update_interval = +option.update_interval
-        } else if (option) {
+        if (option) {
+          option.update_interval_seconds = Number(
+            option.update_interval_seconds,
+          )
           option.update_interval = undefined
+          option.version_url = option.version_url?.trim() ?? ''
         }
         if (option?.user_agent === '') {
           option.user_agent = undefined
@@ -122,6 +142,7 @@ export function ProfileViewer({ onChange, ref }: ProfileViewerProps) {
 
         // Preserve proxy settings when the remote retry succeeds through another route.
         const originalOptions = {
+          ...option,
           with_proxy: form.option?.with_proxy,
           self_proxy: form.option?.self_proxy,
         }
@@ -210,7 +231,6 @@ export function ProfileViewer({ onChange, ref }: ProfileViewerProps) {
         }
 
         setOpen(false)
-        setTimeout(() => reset(), 500)
         fileDataRef.current = null
 
         setTimeout(() => {
@@ -228,7 +248,6 @@ export function ProfileViewer({ onChange, ref }: ProfileViewerProps) {
     try {
       setOpen(false)
       fileDataRef.current = null
-      setTimeout(() => reset(), 500)
     } catch (e) {
       console.warn('[ProfileViewer] handleClose error:', e)
     }
@@ -367,42 +386,76 @@ export function ProfileViewer({ onChange, ref }: ProfileViewerProps) {
             )}
           />
           <Controller
-            name="option.update_interval"
+            name="option.version_url"
             control={control}
-            render={({ field }) => {
-              const interval = Number(field.value)
-              const tooFrequent =
-                Number.isFinite(interval) &&
-                interval > 0 &&
-                interval < MIN_UPDATE_INTERVAL
-
-              return (
-                <TextField
-                  {...text}
-                  {...field}
-                  type="number"
-                  label={t('profiles.modals.profileForm.fields.updateInterval')}
-                  helperText={
-                    tooFrequent
-                      ? t(
-                          'profiles.modals.profileForm.warnings.frequentUpdate',
-                          { minutes: MIN_UPDATE_INTERVAL },
-                        )
-                      : undefined
-                  }
-                  slotProps={{
-                    formHelperText: { sx: { color: 'warning.main' } },
-                    input: {
-                      endAdornment: (
-                        <InputAdornment position="end">
-                          {t('shared.units.minutes')}
-                        </InputAdornment>
-                      ),
-                    },
-                  }}
-                />
-              )
+            rules={{
+              validate: (value) => {
+                if (!value?.trim()) return true
+                try {
+                  return (
+                    ['http:', 'https:'].includes(
+                      new URL(value.trim()).protocol,
+                    ) ||
+                    t('profiles.modals.profileForm.errors.versionUrlInvalid')
+                  )
+                } catch {
+                  return t(
+                    'profiles.modals.profileForm.errors.versionUrlInvalid',
+                  )
+                }
+              },
             }}
+            render={({ field, fieldState }) => (
+              <TextField
+                {...text}
+                {...field}
+                value={field.value ?? ''}
+                label={t('profiles.modals.profileForm.fields.versionUrl')}
+                helperText={
+                  fieldState.error?.message ??
+                  t('profiles.modals.profileForm.hints.versionUrl')
+                }
+                error={Boolean(fieldState.error)}
+              />
+            )}
+          />
+          <Controller
+            name="option.update_interval_seconds"
+            control={control}
+            rules={{
+              validate: (value) =>
+                (Number.isInteger(Number(value)) &&
+                  Number(value) >= MIN_UPDATE_INTERVAL &&
+                  Number(value) <= MAX_UPDATE_INTERVAL) ||
+                t('profiles.modals.profileForm.errors.intervalRange'),
+            }}
+            render={({ field, fieldState }) => (
+              <TextField
+                {...text}
+                {...field}
+                type="number"
+                label={t('profiles.modals.profileForm.fields.updateInterval')}
+                helperText={
+                  fieldState.error?.message ??
+                  t('profiles.modals.profileForm.hints.interval')
+                }
+                error={Boolean(fieldState.error)}
+                slotProps={{
+                  htmlInput: {
+                    min: MIN_UPDATE_INTERVAL,
+                    max: MAX_UPDATE_INTERVAL,
+                    step: 1,
+                  },
+                  input: {
+                    endAdornment: (
+                      <InputAdornment position="end">
+                        {t('shared.units.seconds')}
+                      </InputAdornment>
+                    ),
+                  },
+                }}
+              />
+            )}
           />
           <Controller
             name="option.with_proxy"

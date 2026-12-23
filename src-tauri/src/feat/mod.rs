@@ -13,6 +13,7 @@ mod proxy_chain;
 pub(crate) mod proxy_view;
 mod subscription;
 mod tun;
+mod versioned_subscription;
 mod window;
 
 pub use backup::*;
@@ -27,4 +28,5 @@ pub use proxy::*;
 pub use proxy_chain::*;
 pub use subscription::update_profile;
 pub use tun::*;
+pub(crate) use versioned_subscription::check_profile_version;
 pub use window::*;

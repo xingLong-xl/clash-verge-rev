@@ -121,6 +121,7 @@
         "userAgent": "User Agent",
         "httpTimeout": "HTTP Request Timeout",
         "updateInterval": "Interval Pembaruan",
+        "versionUrl": "Version endpoint URL",
         "useSystemProxy": "Gunakan Proksi Sistem",
         "useClashProxy": "Gunakan Proksi Clash",
         "acceptInvalidCerts": "Terima Sertifikat Tidak Valid (Bahaya)",
@@ -130,14 +131,17 @@
         "remote": "Jarak jauh",
         "local": "Lokal"
       },
+      "hints": {
+        "versionUrl": "Returns JSON with an integer version. Leave empty to disable automatic updates for this subscription.",
+        "interval": "20–86400 seconds (24 hours). Default 60 seconds."
+      },
       "errors": {
+        "versionUrlInvalid": "Enter a valid HTTP or HTTPS version endpoint URL",
+        "intervalRange": "Enter a whole number from 20 to 86400 seconds",
         "typeRequired": "Pilih jenis profil",
         "urlRequired": "Masukkan URL langganan",
         "uidMissing": "Pengenal profil tidak ada",
         "saveFailed": "Gagal menyimpan profil"
-      },
-      "warnings": {
-        "frequentUpdate": "Interval yang singkat membuat inti dimuat ulang sesering itu dan memutus koneksi yang aktif. Disarankan {{minutes}} menit (24 jam)."
       },
       "feedback": {
         "notifications": {

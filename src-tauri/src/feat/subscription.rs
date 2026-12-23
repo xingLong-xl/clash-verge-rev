@@ -1,22 +1,22 @@
 use crate::{
     config::{
-        Config, PrfOption, download_subscription, prepare_remote_refresh, profiles::save_remote_refresh,
-        subscription_proxy,
+        Config, PrfOption, download_subscription, prepare_remote_refresh,
+        profiles::{PROFILE_WRITE_LOCK, save_remote_refresh},
+        subscription_proxy, subscription_source,
     },
     core::{
         CoreManager, handle,
         notify::{NoticeStatus, Refresh, announce},
         validate::ValidationOutcome,
     },
-    utils::{
-        help::{mask_err, mask_url},
-        network::ProxyType,
-    },
+    utils::{help::mask_err, network::ProxyType},
 };
 use anyhow::{Result, bail};
 use clash_verge_logging::{Type, logging};
 use clash_verge_profile::RemoteUpdate;
 use tristr::alias::String;
+
+pub(super) static SUBSCRIPTION_UPDATE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 async fn should_update_profile(uid: &str, ignore_auto_update: bool) -> Result<Option<(String, Option<PrfOption>)>> {
     let profiles = Config::profiles().await;
@@ -34,7 +34,7 @@ async fn should_update_profile(uid: &str, ignore_auto_update: bool) -> Result<Op
             Ok(None)
         }
         RemoteUpdate::Fetch(url) => {
-            logging!(info, Type::Config, "[订阅更新] 远程订阅，URL: {}", mask_url(url));
+            logging!(info, Type::Config, "[订阅更新] 远程订阅");
             Ok(Some((url.clone(), item.option.clone())))
         }
     }
@@ -48,6 +48,7 @@ async fn perform_profile_update(
     overrides: Option<&PrfOption>,
     is_manual_trigger: bool,
 ) -> Result<()> {
+    subscription_source(url)?;
     let options = PrfOption::merge(profile_options, overrides);
     let options = options.as_ref();
     let configured_proxy = subscription_proxy(options);
@@ -139,6 +140,12 @@ async fn perform_profile_update(
 
 #[tracing::instrument(skip_all, level = "info", fields(uid = %uid, manual = is_manual_trigger))]
 pub async fn update_profile(uid: &str, option: Option<&PrfOption>, is_manual_trigger: bool) -> Result<()> {
+    if !is_manual_trigger {
+        return super::versioned_subscription::check_profile_version(uid).await;
+    }
+    let _update = SUBSCRIPTION_UPDATE_LOCK.lock().await;
+    handle::Handle::notify_profile_update_started(uid);
+    let _completed = std::mem::DropGuard::new(uid, handle::Handle::notify_profile_update_completed);
     let subscription = should_update_profile(uid, is_manual_trigger).await?;
 
     let profile_persisted = match subscription {
@@ -148,7 +155,7 @@ pub async fn update_profile(uid: &str, option: Option<&PrfOption>, is_manual_tri
         }
         None => false,
     };
-    let _write = crate::config::profiles::PROFILE_WRITE_LOCK.lock().await;
+    let _write = PROFILE_WRITE_LOCK.lock().await;
     let profiles = Config::profiles().await;
     let is_current = profiles.latest_arc().current.as_deref() == Some(uid);
     let should_refresh = is_current || (!profile_persisted && is_manual_trigger);

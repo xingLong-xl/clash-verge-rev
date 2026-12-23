@@ -220,6 +220,17 @@ impl CoreManager {
         rollback: &IProfiles,
         selections: &[(String, Option<String>)],
     ) -> Result<std::result::Result<ConfigUpdateGuard<'_>, ValidationOutcome>> {
+        self.update_config_with_profile_source(candidate, rollback, selections, None)
+            .await
+    }
+
+    pub(crate) async fn update_config_with_profile_source(
+        &self,
+        candidate: &IProfiles,
+        rollback: &IProfiles,
+        selections: &[(String, Option<String>)],
+        source: Option<&crate::config::profiles::ProfileSourceUpdate>,
+    ) -> Result<std::result::Result<ConfigUpdateGuard<'_>, ValidationOutcome>> {
         if handle::Handle::global().is_exiting() {
             return Ok(Err(ValidationOutcome::Skipped {
                 reason: ValidationSkipReason::Exiting,
@@ -263,7 +274,11 @@ impl CoreManager {
                 return Err(error.into());
             }
         }
-        match save_profiles(candidate).await {
+        let persisted = match source {
+            Some(source) => source.persist_profiles(candidate).await,
+            None => save_profiles(candidate).await,
+        };
+        match persisted {
             Ok(()) => {
                 tracing::Span::current().record("outcome", "committed");
                 Ok(Ok(guard))

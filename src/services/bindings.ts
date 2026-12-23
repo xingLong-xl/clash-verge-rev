@@ -735,6 +735,8 @@ export type PrfOption_Deserialize = {
   with_proxy?: boolean | null
   self_proxy?: boolean | null
   update_interval?: number | null
+  update_interval_seconds?: number | null
+  version_url?: string | null
   timeout_seconds?: number | null
   danger_accept_invalid_certs?: boolean | null
   allow_auto_update?: boolean | null
@@ -750,6 +752,8 @@ export type PrfOption_Serialize = {
   with_proxy?: boolean
   self_proxy?: boolean
   update_interval?: number
+  update_interval_seconds?: number
+  version_url?: string
   timeout_seconds?: number
   danger_accept_invalid_certs?: boolean
   allow_auto_update?: boolean

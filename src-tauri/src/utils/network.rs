@@ -67,6 +67,27 @@ impl NetworkManager {
             .await
     }
 
+    pub async fn get_guarded(
+        &self,
+        url: &tauri::Url,
+        proxy_type: ProxyType,
+        timeout_secs: u64,
+        user_agent: Option<String>,
+        allowed: fn(&tauri::Url) -> bool,
+        accept_invalid_certs: bool,
+    ) -> Result<HttpResponse> {
+        anyhow::ensure!(allowed(url), "request destination is not allowed");
+        let user_agent = user_agent.or_else(|| Some(format!("clash-verge/v{}", env!("CARGO_PKG_VERSION"))));
+        let client = NetworkClient::builder()
+            .proxy(Self::proxy_url(proxy_type).await)
+            .user_agent(user_agent)
+            .timeout_secs(Some(timeout_secs))
+            .redirect_guard(allowed)
+            .accept_invalid_certs(accept_invalid_certs)
+            .build()?;
+        client.get(url.as_str()).await
+    }
+
     pub async fn get_bytes(
         &self,
         url: &str,

@@ -1,5 +1,5 @@
 use crate::{
-    config::{Config, IClashTemp, IProfiles, IVerge, profiles::save_profiles},
+    config::{Config, IClashTemp, IProfiles, IVerge},
     constants,
     core::handle,
     logging,
@@ -245,46 +245,6 @@ async fn migrate_legacy_macos_service_logs(log_dir: &Path) -> Result<()> {
         archived_service_dir
     );
 
-    Ok(())
-}
-
-/// Once per install; the marker is written even when no interval needed raising.
-pub async fn migrate_short_update_intervals() -> Result<()> {
-    let marker = dirs::update_interval_migrated_path()?;
-    if fs::try_exists(&marker).await? {
-        return Ok(());
-    }
-
-    // Same lock order as other writers; saving inside the closure keeps a racing restore intact.
-    let _profile_write = crate::config::profiles::PROFILE_WRITE_LOCK.lock().await;
-
-    let min = constants::profile::MIN_UPDATE_INTERVAL;
-    let raised = Config::profiles()
-        .await
-        .with_data_modify(|mut profiles: IProfiles| async move {
-            // A failed profiles load (bare default) must not burn the one-shot marker.
-            if profiles.items.is_none() {
-                anyhow::bail!("profiles.yaml was not loaded; refusing to record the migration as done");
-            }
-            let raised = profiles.raise_short_update_intervals(min);
-            if raised > 0 {
-                save_profiles(&profiles).await?;
-            }
-            Ok((profiles, raised))
-        })
-        .await?;
-
-    if raised > 0 {
-        logging!(
-            info,
-            Type::Setup,
-            "已将 {} 个订阅的自动更新间隔提升到 {} 分钟",
-            raised,
-            min
-        );
-    }
-
-    fs::write(&marker, b"").await?;
     Ok(())
 }
 

@@ -155,8 +155,9 @@ const ProfileItemBase = (props: ProfileItemProps) => {
   const fetchNextUpdateTimeCallback = useCallback(
     async (forceRefresh = false) => {
       if (
-        itemData.option?.update_interval &&
-        itemData.option.update_interval > 0
+        itemData.type === 'remote' &&
+        itemData.option?.allow_auto_update !== false &&
+        itemData.option?.version_url?.trim()
       ) {
         try {
           debugLog(`尝试获取配置 ${itemData.uid} 的下次更新时间`)
@@ -172,30 +173,25 @@ const ProfileItemBase = (props: ProfileItemProps) => {
             const nextUpdateDate = dayjs(nextUpdate * 1000)
             const now = dayjs()
 
-            if (nextUpdateDate.isBefore(now)) {
-              setNextUpdateTime(
-                t('profiles.components.profileItem.status.lastUpdateFailed'),
-              )
-            } else {
-              const diffMinutes = nextUpdateDate.diff(now, 'minute')
+            const diffSeconds = Math.max(0, nextUpdateDate.diff(now, 'second'))
+            const diffMinutes = Math.floor(diffSeconds / 60)
 
-              if (diffMinutes < 60) {
-                if (diffMinutes <= 0) {
-                  setNextUpdateTime(
-                    `${t('profiles.components.profileItem.status.nextUp')} <1m`,
-                  )
-                } else {
-                  setNextUpdateTime(
-                    `${t('profiles.components.profileItem.status.nextUp')} ${diffMinutes}m`,
-                  )
-                }
-              } else {
-                const hours = Math.floor(diffMinutes / 60)
-                const mins = diffMinutes % 60
+            if (diffMinutes < 60) {
+              if (diffMinutes <= 0) {
                 setNextUpdateTime(
-                  `${t('profiles.components.profileItem.status.nextUp')} ${hours}h ${mins}m`,
+                  `${t('profiles.components.profileItem.status.nextUp')} ${diffSeconds}s`,
+                )
+              } else {
+                setNextUpdateTime(
+                  `${t('profiles.components.profileItem.status.nextUp')} ${diffMinutes}m`,
                 )
               }
+            } else {
+              const hours = Math.floor(diffMinutes / 60)
+              const mins = diffMinutes % 60
+              setNextUpdateTime(
+                `${t('profiles.components.profileItem.status.nextUp')} ${hours}h ${mins}m`,
+              )
             }
           } else {
             debugLog(`返回的下次更新时间为空`)
@@ -214,7 +210,13 @@ const ProfileItemBase = (props: ProfileItemProps) => {
         )
       }
     },
-    [itemData.option?.update_interval, itemData.uid, t],
+    [
+      itemData.type,
+      itemData.option?.allow_auto_update,
+      itemData.option?.version_url,
+      itemData.uid,
+      t,
+    ],
   )
   const fetchNextUpdateTime = useLockFn(fetchNextUpdateTimeCallback)
 
@@ -235,7 +237,9 @@ const ProfileItemBase = (props: ProfileItemProps) => {
   }, [
     fetchNextUpdateTime,
     showNextUpdate,
-    itemData.option?.update_interval,
+    itemData.option?.update_interval_seconds,
+    itemData.option?.version_url,
+    itemData.option?.allow_auto_update,
     updated,
   ])
 

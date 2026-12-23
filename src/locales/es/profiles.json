@@ -121,6 +121,7 @@
         "userAgent": "Agente de usuario",
         "httpTimeout": "HTTP Request Timeout",
         "updateInterval": "Intervalo de actualización",
+        "versionUrl": "Version endpoint URL",
         "useSystemProxy": "Usar proxy del sistema para actualizar",
         "useClashProxy": "Usar proxy del núcleo para actualizar",
         "acceptInvalidCerts": "Allows Invalid Certificates (Danger)",
@@ -130,14 +131,17 @@
         "remote": "Remoto",
         "local": "Local"
       },
+      "hints": {
+        "versionUrl": "Returns JSON with an integer version. Leave empty to disable automatic updates for this subscription.",
+        "interval": "20–86400 seconds (24 hours). Default 60 seconds."
+      },
       "errors": {
+        "versionUrlInvalid": "Enter a valid HTTP or HTTPS version endpoint URL",
+        "intervalRange": "Enter a whole number from 20 to 86400 seconds",
         "typeRequired": "Selecciona un tipo de suscripción",
         "urlRequired": "Introduce una URL de suscripción",
         "uidMissing": "Falta el identificador de la suscripción",
         "saveFailed": "No se pudo guardar la suscripción"
-      },
-      "warnings": {
-        "frequentUpdate": "Un intervalo corto recarga el núcleo con esa frecuencia y corta las conexiones existentes. Se recomiendan {{minutes}} minutos (24 horas)."
       },
       "feedback": {
         "notifications": {

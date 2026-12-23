@@ -121,6 +121,7 @@
         "userAgent": "User Agent",
         "httpTimeout": "Thời gian chờ yêu cầu HTTP",
         "updateInterval": "Chu kỳ cập nhật",
+        "versionUrl": "Version endpoint URL",
         "useSystemProxy": "Dùng proxy hệ thống",
         "useClashProxy": "Dùng proxy Clash",
         "acceptInvalidCerts": "Chấp nhận chứng chỉ không hợp lệ (nguy hiểm)",
@@ -130,14 +131,17 @@
         "remote": "Từ xa",
         "local": "Cục bộ"
       },
+      "hints": {
+        "versionUrl": "Returns JSON with an integer version. Leave empty to disable automatic updates for this subscription.",
+        "interval": "20–86400 seconds (24 hours). Default 60 seconds."
+      },
       "errors": {
+        "versionUrlInvalid": "Enter a valid HTTP or HTTPS version endpoint URL",
+        "intervalRange": "Enter a whole number from 20 to 86400 seconds",
         "typeRequired": "Hãy chọn loại cấu hình",
         "urlRequired": "Hãy nhập URL đăng ký",
         "uidMissing": "Thiếu mã định danh của cấu hình",
         "saveFailed": "Không lưu được cấu hình"
-      },
-      "warnings": {
-        "frequentUpdate": "Chu kỳ quá ngắn sẽ khiến core bị nạp lại thường xuyên và làm rớt các kết nối hiện có. Nên đặt {{minutes}} phút (24 giờ)."
       },
       "feedback": {
         "notifications": {

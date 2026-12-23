@@ -121,6 +121,7 @@
         "userAgent": "ユーザーエージェント",
         "httpTimeout": "HTTP Request Timeout",
         "updateInterval": "更新間隔",
+        "versionUrl": "Version endpoint URL",
         "useSystemProxy": "システムプロキシを使用して更新",
         "useClashProxy": "クラッシュプロキシを使用して更新",
         "acceptInvalidCerts": "Allows Invalid Certificates (Danger)",
@@ -130,14 +131,17 @@
         "remote": "リモート",
         "local": "ローカル"
       },
+      "hints": {
+        "versionUrl": "Returns JSON with an integer version. Leave empty to disable automatic updates for this subscription.",
+        "interval": "20–86400 seconds (24 hours). Default 60 seconds."
+      },
       "errors": {
+        "versionUrlInvalid": "Enter a valid HTTP or HTTPS version endpoint URL",
+        "intervalRange": "Enter a whole number from 20 to 86400 seconds",
         "typeRequired": "プロファイルの種類を選択してください",
         "urlRequired": "サブスクリプションURLを入力してください",
         "uidMissing": "プロファイル識別子がありません",
         "saveFailed": "プロファイルの保存に失敗しました"
-      },
-      "warnings": {
-        "frequentUpdate": "間隔が短いとその頻度でコアが再読み込みされ、既存の接続が切断されます。{{minutes}} 分（24 時間）を推奨します。"
       },
       "feedback": {
         "notifications": {

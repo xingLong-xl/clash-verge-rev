@@ -121,6 +121,7 @@
         "userAgent": "사용자 에이전트",
         "httpTimeout": "HTTP 요청 시간 초과",
         "updateInterval": "업데이트 간격",
+        "versionUrl": "Version endpoint URL",
         "useSystemProxy": "시스템 프록시 사용",
         "useClashProxy": "Clash 프록시 사용",
         "acceptInvalidCerts": "잘못된 인증서 허용(위험)",
@@ -130,14 +131,17 @@
         "remote": "원격",
         "local": "로컬"
       },
+      "hints": {
+        "versionUrl": "Returns JSON with an integer version. Leave empty to disable automatic updates for this subscription.",
+        "interval": "20–86400 seconds (24 hours). Default 60 seconds."
+      },
       "errors": {
+        "versionUrlInvalid": "Enter a valid HTTP or HTTPS version endpoint URL",
+        "intervalRange": "Enter a whole number from 20 to 86400 seconds",
         "typeRequired": "프로필 유형을 선택하세요",
         "urlRequired": "구독 URL을 입력하세요",
         "uidMissing": "프로필 식별자가 없습니다",
         "saveFailed": "프로필을 저장하지 못했습니다"
-      },
-      "warnings": {
-        "frequentUpdate": "간격이 짧으면 코어가 그만큼 자주 다시 로드되어 기존 연결이 끊깁니다. {{minutes}}분(24시간)을 권장합니다."
       },
       "feedback": {
         "notifications": {

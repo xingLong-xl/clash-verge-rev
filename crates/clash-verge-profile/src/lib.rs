@@ -83,6 +83,10 @@ pub struct PrfOption {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub update_interval: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub update_interval_seconds: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub timeout_seconds: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub danger_accept_invalid_certs: Option<bool>,
@@ -106,6 +110,8 @@ impl PrfOption {
                 patch_opt_field!(result, b_ref, danger_accept_invalid_certs);
                 patch_opt_field!(result, b_ref, allow_auto_update);
                 patch_opt_field!(result, b_ref, update_interval);
+                patch_opt_field!(result, b_ref, update_interval_seconds);
+                patch_opt_field!(result, b_ref, version_url);
                 patch_opt_field!(result, b_ref, merge);
                 patch_opt_field!(result, b_ref, script);
                 patch_opt_field!(result, b_ref, rules);

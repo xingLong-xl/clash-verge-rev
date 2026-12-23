@@ -6,6 +6,8 @@ use reqwest::{
 };
 use std::{string::String, sync::Arc, time::Duration};
 
+type RedirectGuard = fn(&Url) -> bool;
+
 const MAX_TEXT_BYTES: usize = 8 * 1024 * 1024;
 
 #[derive(Debug)]
@@ -45,6 +47,7 @@ pub struct NetworkClientBuilder {
     user_agent: Option<String>,
     timeout_secs: Option<u64>,
     accept_invalid_certs: bool,
+    redirect_guard: Option<RedirectGuard>,
 }
 
 impl NetworkClientBuilder {
@@ -54,6 +57,7 @@ impl NetworkClientBuilder {
             user_agent: None,
             timeout_secs: None,
             accept_invalid_certs: false,
+            redirect_guard: None,
         }
     }
 
@@ -77,6 +81,11 @@ impl NetworkClientBuilder {
         self
     }
 
+    pub const fn redirect_guard(mut self, redirect_guard: RedirectGuard) -> Self {
+        self.redirect_guard = Some(redirect_guard);
+        self
+    }
+
     pub fn build(self) -> Result<NetworkClient> {
         let mut default_headers = HeaderMap::new();
         if let Some(user_agent) = self.user_agent {
@@ -88,6 +97,7 @@ impl NetworkClientBuilder {
             default_headers,
             timeout_secs: self.timeout_secs,
             accept_invalid_certs: self.accept_invalid_certs,
+            redirect_guard: self.redirect_guard,
         })
     }
 }
@@ -104,6 +114,7 @@ pub struct NetworkClient {
     default_headers: HeaderMap,
     timeout_secs: Option<u64>,
     accept_invalid_certs: bool,
+    redirect_guard: Option<RedirectGuard>,
 }
 
 impl NetworkClient {
@@ -112,9 +123,23 @@ impl NetworkClient {
     }
 
     fn build_client(&self, tls_root_mode: TlsRootMode) -> Result<Client> {
+        let redirect_policy = self.redirect_guard.map_or_else(
+            || reqwest::redirect::Policy::limited(10),
+            |allowed| {
+                reqwest::redirect::Policy::custom(move |attempt| {
+                    if attempt.previous().len() >= 10 {
+                        attempt.error("too many redirects")
+                    } else if allowed(attempt.url()) {
+                        attempt.follow()
+                    } else {
+                        attempt.error("redirect destination is not allowed")
+                    }
+                })
+            },
+        );
         let mut builder = Client::builder()
             .tls_backend_rustls()
-            .redirect(reqwest::redirect::Policy::limited(10))
+            .redirect(redirect_policy)
             .tcp_keepalive(Duration::from_secs(60))
             .pool_max_idle_per_host(0)
             .pool_idle_timeout(None);

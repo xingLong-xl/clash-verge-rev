@@ -121,6 +121,7 @@
         "userAgent": "Кулланучы агенты",
         "httpTimeout": "HTTP Request Timeout",
         "updateInterval": "Яңарту интервалы",
+        "versionUrl": "Version endpoint URL",
         "useSystemProxy": "Системалы проксины кулланып яңарту",
         "useClashProxy": "Clash прокси кулланып яңарту",
         "acceptInvalidCerts": "Дөрес булмаган сертификатларны кабул итү (Куркыныч)",
@@ -130,14 +131,17 @@
         "remote": "Ерактагы",
         "local": "Җирле"
       },
+      "hints": {
+        "versionUrl": "Returns JSON with an integer version. Leave empty to disable automatic updates for this subscription.",
+        "interval": "20–86400 seconds (24 hours). Default 60 seconds."
+      },
       "errors": {
+        "versionUrlInvalid": "Enter a valid HTTP or HTTPS version endpoint URL",
+        "intervalRange": "Enter a whole number from 20 to 86400 seconds",
         "typeRequired": "Профиль төрен сайлагыз",
         "urlRequired": "Язылу сылтамасын кертегез",
         "uidMissing": "Профиль билгесе юк",
         "saveFailed": "Профильне саклап булмады"
-      },
-      "warnings": {
-        "frequentUpdate": "Кыска аралык ядрәне еш яңадан йөкли һәм актив тоташуларны өзә. {{minutes}} минут (24 сәгать) тәкъдим ителә."
       },
       "feedback": {
         "notifications": {
